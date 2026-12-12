@@ -1,14 +1,17 @@
 #include <iostream>
 #include <string>
+#include <ctime>
 #include <SFML/Graphics.hpp>
 #include <SFML/Audio.hpp>
 #include <optional>
 using namespace std;
 using namespace sf;
+//===================================================
 #pragma region FUNCTION DECLARATION & VARIABLES
 //==========================================
 //       Defining which SFML Version
 //==========================================
+
 #pragma region Getting SFML
 #if SFML_VERSION_MAJOR >= 3
 #define SFML3 1
@@ -20,6 +23,7 @@ using namespace sf;
 #define KEY_ENTER Keyboard::Key::Return
 #endif
 #pragma endregion
+
 //==========================================
 //        All Constants-in logic
 //==========================================
@@ -115,22 +119,51 @@ void handleWindowEvents(RenderWindow &window, bool &running);
 void renderFrame(RenderWindow &window, Assets &a, float dt);
 #pragma endregion
 #pragma endregion
+//===================================================
 #pragma region Main Function
 //==========================================
 
 int main()
 {
-    cout << "hello world";
+    srand(time(0));
+    Assets assets;
+    if (!loadAssets(assets))
+    {
+        cout << "Failed to load Assets!" << endl;
+        return 1;
+    }
+    // starting
+    resetSession();
+    // playing music
+    playMusic(assets, 1);
+    // createing window
+    RenderWindow window;
+    createGameWindow(window);
+    Clock clock;
+    bool running = true;
+    while (running & window.isOpen())
+    {
+        float dt = clock.restart().asSeconds();
+        if (dt > 0.05f)
+            dt = 0.05f;
+
+        handleWindowEvents(window, running);
+        renderFrame(window, assets, dt);
+    }
+
     return 0;
 }
 
 //==========================================
 #pragma endregion
+//===================================================
 #pragma region FUNCTION DEFINiTIONS
 //==========================================
 //        FUNCTION DEFINITIONS
 //===========================================
 // LOADING ENVIRONMENT -DEFN
+
+// Music & bg loading
 #pragma region ENVIRONMANT LOADING DEFN
 // all loading
 bool loadAssets(Assets &a)
@@ -159,7 +192,7 @@ bool loadTextures(Assets &a)
 bool loadSounds(Assets &a)
 {
     bool ok = 1;
-    ok &= a.fireBuf.loadFromFile("Sound Effects/firs.wav"); // fire sound
+    ok &= a.fireBuf.loadFromFile("Sound Effects/fire.wav"); // fire sound
     ok &= a.hitBuf.loadFromFile("Sound Effects/hit.wav");   // beehit sound effect
     ok &= a.obstacleBuf.loadFromFile("Sound Effects/Obstacle.wav");
     return ok;
@@ -168,7 +201,7 @@ bool loadSounds(Assets &a)
 bool loadMusic(Assets &a)
 {
     bool ok = true;
-    ok &= a.music[0].openFromFile("Music/indianserial.mp3");    // level 1 music
+    ok &= a.music[0].openFromFile("Music/risk.ogg");            // level 1 music
     ok &= a.music[1].openFromFile("Music/magical_journey.ogg"); // starting & level 2 music
     ok &= a.music[2].openFromFile("Music/Music3.ogg");          // level 3 music
     return ok;
@@ -310,7 +343,21 @@ void handleWindowEvents(RenderWindow &window, bool &running)
 // starting window, with their postions..
 void renderFrame(RenderWindow &window, Assets &a, float dt)
 {
+    (void)dt;
+    window.clear(Color(15, 20, 35)); // previous screen cleared. new blue color added
+#ifdef SFML3
+    //(font,text,size in px)
+    Text titleText(a.font, "BUZZ BOMBERS", 42);
+#else
+    Text titleText("BUZZBOMBERS", a.font, 32);
+#endif
+    // Now setting text other things
+    titleText.setFillColor(Color::White);
+    titleText.setPosition(V(resolutionX / 3, resolutionY / 6));
+    window.draw(titleText);
+    window.display();
 }
 #pragma endregion
 //-----------------------------------------------
 #pragma endregion
+//===================================================
