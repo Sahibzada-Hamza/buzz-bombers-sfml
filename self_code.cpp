@@ -7,11 +7,8 @@
 using namespace std;
 using namespace sf;
 //===================================================
-#pragma region FUNCTION DECLARATION & VARIABLES
-//==========================================
-//       Defining which SFML Version
-//==========================================
-
+#pragma region Setting Up graphics
+//---------------------------------------
 #pragma region Getting SFML
 #if SFML_VERSION_MAJOR >= 3
 #define SFML3 1
@@ -23,11 +20,34 @@ using namespace sf;
 #define KEY_ENTER Keyboard::Key::Return
 #endif
 #pragma endregion
+//---------------------------------------
+struct Assets
+{
+    // Texture class in SFML stored loaded image pixel data
+    Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex;
+    // sprite class representing drawable 2D images
+    Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr;
+    // sound buffer stored short audio samples in memory
+    SoundBuffer fireBuf, hitBuf, obstacleBuf;
+    // sound represnts playable sound effect tied to sound buffer
+    Sound fireSnd, hitSnd, obstacleSnd;
+    // music streams longer bg music
+    Music music[3];
+    // has stored loaded font data
+    Font font;
 
-//==========================================
-//        All Constants-in logic
-//==========================================
+    // CONTRUCTOR
+    Assets() : playerSpr(playerTex), bulletSpr(bulletTex), beeSpr(beeTex), fastSpr(fastTex), birdSpr(birdTex),
+               combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex),
+               fireSnd(fireBuf), hitSnd(hitBuf), obstacleSnd(obstacleBuf) {}
+};
+//---------------------------------------
+#pragma endregion
+//===================================================
+#pragma region FUNCTION DECLARATION & CONSTANTS
+//---------------------------------------
 
+// GLOBAL constants
 #pragma region Global Constants
 // screen and grid
 const int resolutionX = 960;
@@ -51,6 +71,7 @@ int gameState = STATE_MENU;
 int menuInder = 0;
 // function 1 for pairs..
 inline Vector2f V(float x, float y) { return Vector2f(x, y); }
+void centerTextX(Text &txt, float screenW, float y);
 // levels difficulties
 const int levelRegularBees[3] = {20, 15, 20};
 const int levelFastBees[3] = {0, 5, 10};
@@ -71,35 +92,6 @@ int nextBonus = 20000;
 string banner = "";
 float bannerTimer = 0;
 #pragma endregion
-
-//==========================================
-//       ASSET STRUCT FOR LOADING WINDOW
-//==========================================
-
-struct Assets
-{
-    // Texture class in SFML stored loaded image pixel data
-    Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex;
-    // sprite class representing drawable 2D images
-    Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr;
-    // sound buffer stored short audio samples in memory
-    SoundBuffer fireBuf, hitBuf, obstacleBuf;
-    // sound represnts playable sound effect tied to sound buffer
-    Sound fireSnd, hitSnd, obstacleSnd;
-    // music streams longer bg music
-    Music music[3];
-    // has stored loaded font data
-    Font font;
-
-    // CONTRUCTOR
-    Assets() : playerSpr(playerTex), bulletSpr(bulletTex), beeSpr(beeTex), fastSpr(fastTex), birdSpr(birdTex),
-               combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex),
-               fireSnd(fireBuf), hitSnd(hitBuf), obstacleSnd(obstacleBuf) {}
-};
-
-//==========================================
-//           LOADING ENVIRONMENT -DECLR
-//==========================================
 // Environment functions pngs
 #pragma region Environment Funt declr
 bool loadAssets(Assets &a);
@@ -118,6 +110,20 @@ void resetSession();
 void handleWindowEvents(RenderWindow &window, bool &running);
 void renderFrame(RenderWindow &window, Assets &a, float dt);
 #pragma endregion
+// FIRST MENU
+#pragma region Menu and States Declr
+void updateMenu(Assets &a, float dt, bool &running, RenderWindow &window);
+void drawMenu(RenderWindow &window, Assets &a);
+#pragma endregion
+// PLAYER PRINT
+#pragma region Player System
+float getPlayerScale(Assets &a);
+void resetPlayer(Assets &a);
+void updatePlayer(Assets &a, float dt);
+void drawPlayer(RenderWindow &window, Assets &a);
+#pragma endregion
+
+//---------------------------------------
 #pragma endregion
 //===================================================
 #pragma region Main Function
@@ -141,13 +147,21 @@ int main()
     createGameWindow(window);
     Clock clock;
     bool running = true;
-    while (running & window.isOpen())
+    while (running && window.isOpen())
     {
         float dt = clock.restart().asSeconds();
         if (dt > 0.05f)
             dt = 0.05f;
 
         handleWindowEvents(window, running);
+        if (gameState == STATE_MENU || gameState == STATE_LEVEL_SELECT)
+        {
+            updateMenu(assets, dt, running, window);
+        }
+        if (gameState == STATE_PLAYING)
+        {
+            updatePlayer(assets, dt);
+        }
         renderFrame(window, assets, dt);
     }
 
@@ -161,8 +175,15 @@ int main()
 //==========================================
 //        FUNCTION DEFINITIONS
 //===========================================
-// LOADING ENVIRONMENT -DEFN
 
+// centering positions
+void centerTextX(Text &txt, float screenW, float y)
+{
+    FloatRect bounds = txt.getLocalBounds();
+    float x = (screenW - bounds.size.x) / 2.0f - bounds.position.x;
+    txt.setPosition(V(x, y));
+}
+// LOADING ENVIRONMENT -DEFN
 // Music & bg loading
 #pragma region ENVIRONMANT LOADING DEFN
 // all loading
@@ -233,8 +254,9 @@ bool loadGameFont(Assets &a) // [C++ Core] Tries local project font first, then 
 void setupSprites(Assets &a)
 {
     // player
+    float s = getPlayerScale(a);
     a.playerSpr.setTexture(a.playerTex, true);
-    a.playerSpr.setScale(V(0.5f, 0.5f));
+    a.playerSpr.setScale(V(s, s));
     // bullet
     a.bulletSpr.setTexture(a.bulletTex, true);
     // BEE
@@ -345,17 +367,254 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
 {
     (void)dt;
     window.clear(Color(15, 20, 35)); // previous screen cleared. new blue color added
-#ifdef SFML3
-    //(font,text,size in px)
-    Text titleText(a.font, "BUZZ BOMBERS", 42);
-#else
-    Text titleText("BUZZBOMBERS", a.font, 32);
-#endif
-    // Now setting text other things
-    titleText.setFillColor(Color::White);
-    titleText.setPosition(V(resolutionX / 3, resolutionY / 6));
-    window.draw(titleText);
+    drawMenu(window, a);
+    if (gameState == STATE_MENU || gameState == STATE_LEVEL_SELECT)
+    {
+        drawMenu(window, a);
+    }
+    if (gameState == STATE_PLAYING)
+    {
+        drawPlayer(window, a);
+    }
     window.display();
+}
+#pragma endregion
+// First Menu
+#pragma region Menu and States Defn
+float keyCooldown = 0.0f;
+void updateMenu(Assets &a, float dt, bool &running, RenderWindow &window)
+{
+    if (keyCooldown > 0.0f)
+    {
+        keyCooldown -= dt;
+        if (keyCooldown < 0.0f)
+        {
+            keyCooldown = 0.0f;
+        }
+    }
+    if (keyCooldown > 0.0f)
+        return;
+    bool moveup = Keyboard::isKeyPressed(Keyboard::Key::Up) || Keyboard::isKeyPressed(Keyboard::Key::W);
+    bool moveDown = Keyboard::isKeyPressed(Keyboard::Key::Down) || Keyboard::isKeyPressed(Keyboard::Key::S);
+    bool selectKey = Keyboard::isKeyPressed(KEY_ENTER) || Keyboard::isKeyPressed(Keyboard::Key::Space);
+    if (gameState == STATE_MENU)
+    {
+        if (moveup || moveDown)
+        {
+            menuInder = (menuInder == 0) ? 1 : 0;
+            keyCooldown = 0.18f;
+        }
+        else if (selectKey)
+        {
+            keyCooldown = 0.22f;
+            if (menuInder == 0)
+            {
+                gameState = STATE_LEVEL_SELECT;
+                menuInder = level - 1;
+            }
+            else
+            {
+                running = false;
+                window.close();
+            }
+        }
+    }
+    else if (gameState == STATE_LEVEL_SELECT)
+    {
+        if (moveDown)
+        {
+            menuInder = (menuInder + 1) % 3;
+            keyCooldown = 0.18f;
+        }
+        else if (moveup)
+        {
+            menuInder = (menuInder + 2) % 3;
+            keyCooldown = 0.18f;
+        }
+        else if (selectKey)
+        {
+            int chosenLevel = menuInder + 1;
+            resetSession();
+            level = chosenLevel;
+            gameState = STATE_PLAYING;
+            keyCooldown = 0.20f;
+        }
+    }
+    else if (selectKey)
+    {
+        int chosenLevel = menuInder + 1;
+        resetSession();
+        level = chosenLevel;
+        resetPlayer(a); // Places player on GROUND_ROW at the start of the level
+        gameState = STATE_PLAYING;
+        keyCooldown = 0.20f;
+    }
+}
+void drawMenu(RenderWindow &window, Assets &a)
+{
+    if (gameState == STATE_MENU)
+    {
+#ifdef SFML3
+        Text title(a.font, "BUZZBOMBERS", 44);
+        Text optPlay(a.font, (menuInder == 0 ? "> PLAY /LEVEL SELECT " : " PLAY /LEVEL SELECT "), 28);
+        Text optQuit(a.font, (menuInder == 1 ? "> QUIT" : " QUIT"), 28);
+        Text controls(a.font, "W/S or UP/DOWN to move ,Enter/Space tp select", 18);
+#else
+        Text title("BUZZ BOMBERS", a.font, 44);
+        Text optPlay(menuInder == 0 ? "> PLAY / LEVEL SELECT" : "  PLAY / LEVEL SELECT", a.font, 28);
+        Text optQuit(menuInder == 1 ? "> QUIT" : "  QUIT", a.font, 28);
+        Text controls("W/S or Up/Down to move, Enter/Space to select", a.font, 18);
+#endif
+        // setting colors and postions of menu texts
+        title.setFillColor(Color::Yellow);
+        centerTextX(title, resolutionX, resolutionY / 5);
+
+        optPlay.setFillColor(menuInder == 0 ? Color::Green : Color::White);
+        centerTextX(optPlay, resolutionX, resolutionY / 5 + (static_cast<float>(1) / 5.0) * resolutionY);
+
+        optQuit.setFillColor(menuInder == 1 ? Color::Green : Color::White);
+        centerTextX(optQuit, resolutionX, resolutionY / 5 + (static_cast<float>(1.5) / 5.0) * resolutionY);
+
+        controls.setFillColor(Color(180, 190, 210));
+        centerTextX(controls, resolutionX, resolutionY / 5 + (static_cast<float>(3) / 5.0) * resolutionY);
+
+        // drwaing em
+        window.draw(title);
+        window.draw(optPlay);
+        window.draw(optQuit);
+        window.draw(controls);
+    }
+    // IF SELECTED ANY SELECTION TO THE LEVELS
+    else if (gameState == STATE_LEVEL_SELECT)
+    {
+#ifdef SFML3
+        Text heading(a.font, "CHOOSE LEVEL", 40);
+        Text lvl1(a.font, (menuInder == 0 ? ">LEVEL 1" : " LEVEL 1"), 28);
+        Text lvl2(a.font, (menuInder == 1 ? ">LEVEL 2" : " LEVEL 2"), 28);
+        Text lvl3(a.font, (menuInder == 2 ? ">LEVEL 3" : " LEVEL 3"), 28);
+        Text hint(a.font, "W/S or Up/Down to choose, Enter/Space to start", 18);
+#else
+        Text heading("CHOOSE LEVEL", a.font, 40);
+        Text lvl1(menuInder == 0 ? "> LEVEL 1" : "  LEVEL 1", a.font, 28);
+        Text lvl2(menuInder == 1 ? "> LEVEL 2" : "  LEVEL 2", a.font, 28);
+        Text lvl3(menuInder == 2 ? "> LEVEL 3" : "  LEVEL 3", a.font, 28);
+        Text hint("W/S or Up/Down to choose, Enter/Space to start", a.font, 18);
+#endif
+
+        // now setting positions and colors..
+        heading.setFillColor(Color::Cyan);
+        centerTextX(heading, resolutionX, resolutionY / 6.0f);
+
+        lvl1.setFillColor(menuInder == 0 ? Color::Green : Color::White);
+        centerTextX(lvl1, resolutionX, resolutionY * 0.36f);
+
+        lvl2.setFillColor(menuInder == 1 ? Color::Green : Color::White);
+        centerTextX(lvl2, resolutionX, resolutionY * 0.45f);
+
+        lvl3.setFillColor(menuInder == 2 ? Color::Green : Color::White);
+        centerTextX(lvl3, resolutionX, resolutionY * 0.54f);
+
+        hint.setFillColor(Color(180, 190, 210));
+        centerTextX(hint, resolutionX, resolutionY * 0.75f);
+        // drawing em down now
+        window.draw(heading);
+        window.draw(lvl1);
+        window.draw(lvl2);
+        window.draw(lvl3);
+        window.draw(hint);
+    }
+}
+#pragma endregion
+// PLAYER SYSTEM
+#pragma region Player System Defn
+
+float playerX = 0.0f;
+float playerY = 0.0f;
+float playerVy = 0.0f;
+bool onGround = true;
+
+const float Player_Speed = 320.0f;
+const float Jump_speed = -560.f;
+const float Gravity = 1450.0f;
+const float Player_target_height = static_cast<float>(cell) * 2.2f;
+// functions
+// getting back to ground
+float getPlayerGroundY()
+{
+    return static_cast<float>(GROUND_ROW * cell);
+}
+// scaling player png
+float getPlayerScale(Assets &a)
+{
+    float texH = static_cast<float>(a.playerTex.getSize().y);
+    if (texH <= 0.0f)
+        return 0.1f;
+    return Player_target_height / texH;
+}
+// player width
+float getPlayerWidth(Assets &a)
+{
+    return static_cast<float>(a.playerTex.getSize().x) * a.playerSpr.getScale().x;
+}
+// player height
+float getPlayerHeight(Assets &a)
+{
+    return static_cast<float>(a.playerTex.getSize().y) * a.playerSpr.getScale().y;
+}
+// starting player positions
+void resetPlayer(Assets &a)
+{
+    float drawW = getPlayerWidth(a);
+    playerX = (static_cast<float>(resolutionX) - drawW) / 2.0f;
+    playerY = getPlayerGroundY();
+    playerVy = 0.0f;
+    onGround = true;
+    a.playerSpr.setPosition(V(playerX, playerY));
+}
+// updating on go
+void updatePlayer(Assets &a, float dt)
+{
+    float moveDir = 0.0f;
+    if (Keyboard::isKeyPressed(Keyboard::Key::Left) || Keyboard::isKeyPressed(Keyboard::Key::A))
+    {
+        moveDir -= 1.0f;
+    }
+    if (Keyboard::isKeyPressed(Keyboard::Key::Right) || Keyboard::isKeyPressed(Keyboard::Key::D))
+    {
+        moveDir += 1.0f;
+    }
+    playerX += moveDir * Player_Speed * dt;
+    // setting horizontal boundaries..
+    float drawW = getPlayerWidth(a);
+    float maxX = static_cast<float>(resolutionX) - drawW;
+    if (playerX < 0.0f)
+        playerX = 0.0f;
+    if (playerX > maxX)
+        playerX = maxX;
+    // jumping logic
+    bool jumpInput = Keyboard::isKeyPressed(Keyboard::Key::Up) || Keyboard::isKeyPressed(Keyboard::Key::W);
+    if (jumpInput && onGround)
+    {
+        playerVy = Jump_speed;
+        onGround = false;
+    }
+    // PHYSICS OF GRAVITY
+    playerVy += Gravity * dt;
+    playerY += playerVy * dt;
+    // now landing
+    float groundY = getPlayerGroundY();
+    if (playerY >= groundY)
+    {
+        playerY = groundY;
+        playerVy = 0.0f;
+        onGround = true;
+    }
+    a.playerSpr.setPosition(V(playerX, playerY));
+}
+// printing player
+void drawPlayer(RenderWindow &window, Assets &a)
+{
+    window.draw(a.playerSpr);
 }
 #pragma endregion
 //-----------------------------------------------
