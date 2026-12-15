@@ -24,9 +24,9 @@ using namespace sf;
 struct Assets
 {
     // Texture class in SFML stored loaded image pixel data
-    Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex;
+    Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex, bgTex, groundTex;
     // sprite class representing drawable 2D images
-    Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr;
+    Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr, bgSpr, groundSpr;
     // sound buffer stored short audio samples in memory
     SoundBuffer fireBuf, hitBuf, obstacleBuf;
     // sound represnts playable sound effect tied to sound buffer
@@ -38,7 +38,7 @@ struct Assets
 
     // CONTRUCTOR
     Assets() : playerSpr(playerTex), bulletSpr(bulletTex), beeSpr(beeTex), fastSpr(fastTex), birdSpr(birdTex),
-               combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex),
+               combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex), bgSpr(bgTex), groundSpr(groundTex),
                fireSnd(fireBuf), hitSnd(hitBuf), obstacleSnd(obstacleBuf) {}
 };
 //---------------------------------------
@@ -122,7 +122,12 @@ void resetPlayer(Assets &a);
 void updatePlayer(Assets &a, float dt);
 void drawPlayer(RenderWindow &window, Assets &a);
 #pragma endregion
-
+// Bullets-shooting
+#pragma region Shooting System Declr
+void resetBullets();
+void updateBullets(Assets &a, float dt);
+void drawBullets(RenderWindow &window, Assets &a);
+#pragma endregion
 //---------------------------------------
 #pragma endregion
 //===================================================
@@ -161,6 +166,7 @@ int main()
         if (gameState == STATE_PLAYING)
         {
             updatePlayer(assets, dt);
+            updateBullets(assets, dt);
         }
         renderFrame(window, assets, dt);
     }
@@ -207,14 +213,16 @@ bool loadTextures(Assets &a)
     ok &= a.redCombTex.loadFromFile("Textures/honeycomb_red.png");
     ok &= a.hiveTex.loadFromFile("Textures/hive.png");
     ok &= a.flowerTex.loadFromFile("Textures/obstacles.png");
+    ok &= a.bgTex.loadFromFile("Textures/Background_lvl1.png");
+    ok &= a.groundTex.loadFromFile("Textures/ground_lvl1.png");
     return ok;
 }
 // small sounds loading
 bool loadSounds(Assets &a)
 {
     bool ok = 1;
-    ok &= a.fireBuf.loadFromFile("Sound Effects/fire.wav"); // fire sound
-    ok &= a.hitBuf.loadFromFile("Sound Effects/hit.wav");   // beehit sound effect
+    ok &= a.fireBuf.loadFromFile("Sound Effects/bullet.wav"); // fire sound
+    ok &= a.hitBuf.loadFromFile("Sound Effects/hit.wav");     // beehit sound effect
     ok &= a.obstacleBuf.loadFromFile("Sound Effects/Obstacle.wav");
     return ok;
 }
@@ -253,6 +261,26 @@ bool loadGameFont(Assets &a) // [C++ Core] Tries local project font first, then 
 // images
 void setupSprites(Assets &a)
 {
+    // Background_Level1
+    // background
+    a.bgSpr.setTexture(a.bgTex, true);
+    if (a.bgTex.getSize().x > 0 && a.bgTex.getSize().y > 0)
+    {
+        float bgScaleX = static_cast<float>(resolutionX) / static_cast<float>(a.bgTex.getSize().x);
+        float bgScaleY = static_cast<float>(resolutionY) / static_cast<float>(a.bgTex.getSize().y);
+        a.bgSpr.setScale(V(bgScaleX, bgScaleY));
+    }
+    a.bgSpr.setPosition(V(0.0f, 0.0f));
+    // land level1
+    const float GROUND_TARGET_HEIGHT = static_cast<float>(cell) * 2.0f;
+    a.groundSpr.setTexture(a.groundTex, true);
+    if (a.groundTex.getSize().x > 0)
+    {
+        float groundScaleX = static_cast<float>(resolutionX) / static_cast<float>(a.groundTex.getSize().x);
+        float groundScaleY = GROUND_TARGET_HEIGHT / static_cast<float>(a.groundTex.getSize().y);
+        a.groundSpr.setScale(V(groundScaleX, groundScaleY));
+    }
+    a.groundSpr.setPosition(V(0.0f, static_cast<float>(GROUND_ROW * cell)));
     // player
     float s = getPlayerScale(a);
     a.playerSpr.setTexture(a.playerTex, true);
@@ -322,6 +350,7 @@ void resetSession()
     banner = "";
     bannerTimer = 0.0f;
     menuInder = 0;
+    resetBullets();
 }
 // window events if to start or close
 void handleWindowEvents(RenderWindow &window, bool &running)
@@ -374,7 +403,13 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
     }
     if (gameState == STATE_PLAYING)
     {
+        if (level == 1)
+        {
+            window.draw(a.bgSpr);
+            window.draw(a.groundSpr);
+        }
         drawPlayer(window, a);
+        drawBullets(window, a);
     }
     window.display();
 }
@@ -537,11 +572,12 @@ const float Player_Speed = 320.0f;
 const float Jump_speed = -560.f;
 const float Gravity = 1450.0f;
 const float Player_target_height = static_cast<float>(cell) * 2.2f;
+const float GROUND_SURFACE_OFFSET = 2.0f * cell;
 // functions
 // getting back to ground
 float getPlayerGroundY()
 {
-    return static_cast<float>(GROUND_ROW * cell);
+    return static_cast<float>(GROUND_ROW * cell) - GROUND_SURFACE_OFFSET;
 }
 // scaling player png
 float getPlayerScale(Assets &a)
@@ -617,6 +653,149 @@ void drawPlayer(RenderWindow &window, Assets &a)
     window.draw(a.playerSpr);
 }
 #pragma endregion
+// Shooting & Ammo-DEFN
+#pragma region Shooting System Defn
+const int MAX_ACTIVE_BULLETS = 64;
+const float BULLET_SPEED = 720.0f;
+const float FIRE_COOLDOWN = 0.14f;
+const float RELOAD_TIME = 0.60f;
+struct Bullet
+{
+    bool active;
+    float x;
+    float y;
+};
+Bullet bullets[MAX_ACTIVE_BULLETS];
+float fireTimer = 0.0f;
+float reloadTimer = 0.0f;
+bool isReloading = false;
+bool wasReloadHeld = false;
+// reseting bullet
+void resetBullets()
+{
+    for (int i = 0; i < MAX_ACTIVE_BULLETS; i++)
+    {
+        bullets[i].active = false;
+        bullets[i].x = 0.0f;
+        bullets[i].y = 0.0f;
+    }
+    fireTimer = 0.0f;
+    reloadTimer = 0.0f;
+    isReloading = false;
+    wasReloadHeld = false;
+    bulletsLeft = BULLETS_PER_MAG;
+}
+// Reloading
+void startReload()
+{
+    if (isReloading || bulletsLeft == BULLETS_PER_MAG)
+    {
+        return;
+    }
+    isReloading = true;
+    reloadTimer = RELOAD_TIME;
+}
+// Spawning bullet
+void spawnBullet(Assets &a)
+{
+    for (int i = 0; i < MAX_ACTIVE_BULLETS; i++)
+    {
+        if (!bullets[i].active)
+        {
+            float drawW = getPlayerWidth(a);
+            float drawH = getPlayerHeight(a);
+            float bulletW = static_cast<float>(a.bulletTex.getSize().x) * a.bulletSpr.getScale().x;
+
+            bullets[i].active = true;
+            bullets[i].x = playerX + (drawW - bulletW) * 0.7f;
+            bullets[i].y = playerY - 1.0f;
+
+            bulletsLeft--;
+            fireTimer = FIRE_COOLDOWN;
+            // reloading when the last bullet is fired
+            if (bulletsLeft <= 0)
+            {
+                bulletsLeft = 0;
+                startReload();
+            }
+#ifdef SFML3
+            a.fireSnd.play();
+#else
+            a.fireSnd.play();
+#endif
+            return;
+        }
+    }
+}
+// update bullet
+void updateBullets(Assets &a, float dt)
+{
+    // fire timing
+    if (fireTimer > 0.0f)
+    {
+        fireTimer -= dt;
+        if (fireTimer < 0.0f)
+            fireTimer = 0.0f;
+    }
+    // reloading
+    if (isReloading)
+    {
+        reloadTimer -= dt;
+        if (reloadTimer <= 0.0f)
+        {
+            reloadTimer = 0.0f;
+            isReloading = false;
+            bulletsLeft = BULLETS_PER_MAG;
+        }
+    }
+    // Reloading when R is pressed
+    bool reloadDown = Keyboard::isKeyPressed(Keyboard::Key::R);
+    bool reloadJustPressed = reloadDown && !wasReloadHeld;
+    if (reloadJustPressed)
+    {
+        startReload();
+    }
+    // spawinging bullets upon Space/f is pressed
+    bool firePressed = Keyboard::isKeyPressed(Keyboard::Key::Space) || Keyboard::isKeyPressed(Keyboard::Key::F);
+    if (firePressed && !isReloading && fireTimer <= 0.0f && bulletsLeft > 0)
+    {
+        spawnBullet(a);
+    }
+    // bullet speed & dimension
+    for (int i = 0; i < MAX_ACTIVE_BULLETS; i++)
+    {
+        if (bullets[i].active)
+        {
+            bullets[i].y -= BULLET_SPEED * dt;
+            if (bullets[i].y < -40.0f)
+            {
+                bullets[i].active = false;
+            }
+        }
+    }
+}
+// drawing bullet
+void drawBullets(RenderWindow &window, Assets &a)
+{
+    for (int i = 0; i < MAX_ACTIVE_BULLETS; i++)
+    {
+        if (bullets[i].active)
+        {
+            a.bulletSpr.setPosition(V(bullets[i].x, bullets[i].y));
+            window.draw(a.bulletSpr);
+        }
+    }
+    string ammoStr = isReloading ? ("Reloading...(" + to_string(bulletsLeft) + to_string(BULLETS_PER_MAG) + ")") : ("AMMO: " + to_string(bulletsLeft) + "/" + to_string(BULLETS_PER_MAG));
+#ifdef SFML3
+    Text ammoText(a.font, ammoStr, static_cast<float>(cell) / 2.0f);
+#else
+    Text ammoText(ammoStr, a.font, 20);
+#endif
+    float size = ammoStr.size();
+    ammoText.setFillColor(isReloading ? Color::Yellow : Color::White);
+    ammoText.setPosition(V(static_cast<float>(cell) / 2.0f, static_cast<float>(cell) / 2.0f - 2.0f));
+    window.draw(ammoText);
+}
 //-----------------------------------------------
 #pragma endregion
 //===================================================
