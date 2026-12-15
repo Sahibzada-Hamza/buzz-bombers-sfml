@@ -74,7 +74,7 @@ inline Vector2f V(float x, float y) { return Vector2f(x, y); }
 void centerTextX(Text &txt, float screenW, float y);
 // levels difficulties
 const int levelRegularBees[3] = {20, 15, 20};
-const int levelFastBees[3] = {0, 5, 10};
+const int levelFastBees[3] = {5, 10, 15};
 const int levelStartCombs[3] = {3, 9, 15};
 const float levelSpawnGap[3] = {1.5f, 1.2f, 0.9f};
 const float regularSpeed[3] = {100.0f, 120.0f, 140.0f};
@@ -128,6 +128,12 @@ void resetBullets();
 void updateBullets(Assets &a, float dt);
 void drawBullets(RenderWindow &window, Assets &a);
 #pragma endregion
+// BEE SYSTEM
+#pragma region Bee System Declr
+void resetBees(int currentLevel);
+void updateBees(Assets &a, float dt);
+void drawBees(RenderWindow &window, Assets &a);
+#pragma endregion
 //---------------------------------------
 #pragma endregion
 //===================================================
@@ -167,6 +173,7 @@ int main()
         {
             updatePlayer(assets, dt);
             updateBullets(assets, dt);
+            updateBees(assets, dt);
         }
         renderFrame(window, assets, dt);
     }
@@ -261,8 +268,8 @@ bool loadGameFont(Assets &a) // [C++ Core] Tries local project font first, then 
 // images
 void setupSprites(Assets &a)
 {
+    //-----------------------------------------
     // Background_Level1
-    // background
     a.bgSpr.setTexture(a.bgTex, true);
     if (a.bgTex.getSize().x > 0 && a.bgTex.getSize().y > 0)
     {
@@ -271,6 +278,7 @@ void setupSprites(Assets &a)
         a.bgSpr.setScale(V(bgScaleX, bgScaleY));
     }
     a.bgSpr.setPosition(V(0.0f, 0.0f));
+    //-----------------------------------------
     // land level1
     const float GROUND_TARGET_HEIGHT = static_cast<float>(cell) * 2.0f;
     a.groundSpr.setTexture(a.groundTex, true);
@@ -281,32 +289,49 @@ void setupSprites(Assets &a)
         a.groundSpr.setScale(V(groundScaleX, groundScaleY));
     }
     a.groundSpr.setPosition(V(0.0f, static_cast<float>(GROUND_ROW * cell)));
+    //-----------------------------------------
     // player
     float s = getPlayerScale(a);
     a.playerSpr.setTexture(a.playerTex, true);
     a.playerSpr.setScale(V(s, s));
+    //-----------------------------------------
     // bullet
     a.bulletSpr.setTexture(a.bulletTex, true);
-    // BEE
+    //-----------------------------------------
+    // regular bee
+    Vector2f beeCenter(
+        static_cast<float>(a.beeTex.getSize().x) * 0.5f,
+        static_cast<float>(a.beeTex.getSize().y) * 0.5f);
+
     a.beeSpr.setTexture(a.beeTex, true);
-    a.beeSpr.setOrigin(V(23, 11));
-    // Fast BEE
+    a.beeSpr.setOrigin(beeCenter);
+    //-----------------------------------------
+    // FAST BEE
+    Vector2f fastCenter(
+        static_cast<float>(a.fastTex.getSize().x) * 0.5f,
+        static_cast<float>(a.fastTex.getSize().y) * 0.5f);
     a.fastSpr.setTexture(a.fastTex, true);
-    a.fastSpr.setOrigin(V(23, 11));
+    a.fastSpr.setOrigin(fastCenter);
+    //----------------------------------------
     // Bird
     a.birdSpr.setTexture(a.birdTex, true);
     a.birdSpr.setOrigin(V(16, 0));
+    //-----------------------------------------
     // Honey Comb
     a.combSpr.setTexture(a.combTex, true);
     a.combSpr.setScale(V(0.5f, 0.5f));
+    //-----------------------------------------
     // red Comb
     a.redCombSpr.setTexture(a.redCombTex, true);
     a.redCombSpr.setScale(V(0.5f, 0.5f));
+    //-----------------------------------------
     // hive
     a.hiveSpr.setTexture(a.hiveTex, true);
     a.hiveSpr.setScale(V(0.5f, 0.5f));
+    //-----------------------------------------
     // flower
     a.flowerSpr.setTexture(a.flowerTex, true);
+    //-----------------------------------------
 }
 // music
 void playMusic(Assets &a, int idx)
@@ -396,7 +421,6 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
 {
     (void)dt;
     window.clear(Color(15, 20, 35)); // previous screen cleared. new blue color added
-    drawMenu(window, a);
     if (gameState == STATE_MENU || gameState == STATE_LEVEL_SELECT)
     {
         drawMenu(window, a);
@@ -410,6 +434,7 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
         }
         drawPlayer(window, a);
         drawBullets(window, a);
+        drawBees(window, a);
     }
     window.display();
 }
@@ -471,6 +496,8 @@ void updateMenu(Assets &a, float dt, bool &running, RenderWindow &window)
             int chosenLevel = menuInder + 1;
             resetSession();
             level = chosenLevel;
+            resetPlayer(a);
+            resetBees(chosenLevel);
             gameState = STATE_PLAYING;
             keyCooldown = 0.20f;
         }
@@ -480,7 +507,8 @@ void updateMenu(Assets &a, float dt, bool &running, RenderWindow &window)
         int chosenLevel = menuInder + 1;
         resetSession();
         level = chosenLevel;
-        resetPlayer(a); // Places player on GROUND_ROW at the start of the level
+        resetPlayer(a);
+        resetBees(chosenLevel);
         gameState = STATE_PLAYING;
         keyCooldown = 0.20f;
     }
@@ -797,5 +825,212 @@ void drawBullets(RenderWindow &window, Assets &a)
     window.draw(ammoText);
 }
 //-----------------------------------------------
+#pragma endregion
+// Bee System
+#pragma region BEE System
+const int MAX_BEES = 48;
+const int BEE_TYPE_REGULAR = 0;
+const int BEE_TYPE_FAST = 1;
+
+struct Bee
+{
+    bool active;
+    int type;
+    float x;
+    float y;
+    float speed;
+    int dir;
+};
+Bee bees[MAX_BEES];
+int remainingRegularBees = 0;
+int remainingFastBees = 0;
+float beeSpawnTimer = 0.0f;
+// resetBees
+void resetBees(int currentLevel)
+{
+    int idx = currentLevel - 1;
+    if (idx < 0)
+        idx = 0;
+    if (idx > 2)
+        idx = 2;
+    for (int i = 0; i < MAX_BEES; i++)
+    {
+        bees[i].active = false;
+        bees[i].type = BEE_TYPE_REGULAR;
+        bees[i].x = 0.0f;
+        bees[i].y = 0.0f;
+        bees[i].speed = regularSpeed[idx];
+        bees[i].dir = 1;
+    }
+    remainingRegularBees = levelRegularBees[idx];
+    remainingFastBees = levelFastBees[idx];
+    beeSpawnTimer = 0.4f;
+}
+// Bee spawn
+void spawnOneBee(int currentLevel)
+{
+    int idx = currentLevel - 1;
+    if (idx < 0)
+        idx = 0;
+    if (idx > 2)
+        idx = 2;
+    // bees end!
+    if (remainingRegularBees <= 0 && remainingFastBees <= 0)
+        return;
+    for (int i = 0; i < MAX_BEES; i++)
+    {
+        if (!bees[i].active)
+        {
+            // selecting fast or not 33% chance
+            bool pickFast = false;
+            if (remainingFastBees > 0 && remainingRegularBees > 0)
+            {
+                pickFast = (rand() % 3 == 0);
+            }
+            else if (remainingFastBees > 0)
+            {
+                pickFast = true;
+            }
+            // now making em active
+            bees[i].active = true;
+            bees[i].type = pickFast ? BEE_TYPE_FAST : BEE_TYPE_REGULAR;
+            bees[i].speed = pickFast ? fastSpeed[idx] : regularSpeed[idx];
+            bees[i].dir = (rand() % 2 == 0) ? 1 : -1;
+
+            int startCol = 1 + (rand() % (COLS - 2));
+            bees[i].x = static_cast<float>(startCol * cell) + cell * 0.5f;
+            bees[i].y = static_cast<float>(FIRST_TIER_ROW * cell) + cell * 0.5f;
+
+            if (pickFast)
+                remainingFastBees--;
+            else
+                remainingRegularBees--;
+            return;
+        }
+    }
+}
+// getting venter pos Bee
+void getBeeHalfExtents(Assets &a, int beeType, float &halfW, float &halfH)
+{
+    Texture &tex = (beeType == BEE_TYPE_FAST) ? a.fastTex : a.beeTex;
+    Sprite &spr = (beeType == BEE_TYPE_FAST) ? a.fastSpr : a.beeSpr;
+
+    float fullW = static_cast<float>(tex.getSize().x) * spr.getScale().x;
+    float fullH = static_cast<float>(tex.getSize().y) * spr.getScale().y;
+
+    // Slight forgiving for hits
+    halfW = fullW * 0.4f;
+    halfH = fullH * 0.4f;
+}
+// Checking the collision
+void checkBulletBeeCollision(Assets &a)
+{
+    float bulletW = static_cast<float>(a.bulletTex.getSize().x) * a.bulletSpr.getScale().x;
+    float bulletH = static_cast<float>(a.bulletTex.getSize().y) * a.bulletSpr.getScale().y;
+    if (bulletW <= 0.0f)
+        bulletW = 8.0f;
+    if (bulletH <= 0.0f)
+        bulletH = 16.0f;
+
+    for (int b = 0; b < MAX_ACTIVE_BULLETS; b++)
+    {
+        if (!bullets[b].active)
+            continue;
+
+        for (int i = 0; i < MAX_BEES; i++)
+        {
+            if (!bees[i].active)
+                continue;
+
+            float beeHalfW = 0.0f;
+            float beeHalfH = 0.0f;
+            getBeeHalfExtents(a, bees[i].type, beeHalfW, beeHalfH);
+
+            // bool to check
+            bool overlapX = (bullets[b].x < bees[i].x + beeHalfW) &&
+                            (bullets[b].x + bulletW > bees[i].x - beeHalfW);
+            bool overlapY = (bullets[b].y < bees[i].y + beeHalfH) &&
+                            (bullets[b].y + bulletH > bees[i].y - beeHalfH);
+            if (overlapX && overlapY)
+            {
+                bullets[b].active = false;
+                bees[i].active = false;
+                score += (bees[i].type == BEE_TYPE_FAST) ? 250 : 100;
+                a.hitSnd.play();
+                break;
+            }
+        }
+    }
+}
+// UpdateBees
+void updateBees(Assets &a, float dt)
+{
+    int idx = level - 1;
+    if (idx < 0)
+        idx = 0;
+    if (idx > 2)
+        idx = 2;
+
+    beeSpawnTimer -= dt;
+    if (beeSpawnTimer <= 0.0f && (remainingRegularBees > 0 || remainingFastBees > 0))
+    {
+        spawnOneBee(level);
+        beeSpawnTimer = levelSpawnGap[idx];
+    }
+
+    float minX = static_cast<float>(cell);
+    float maxX = static_cast<float>(resolutionX - cell);
+    float maxBeeY = static_cast<float>(LAST_BEE_ROW * cell);
+
+    for (int i = 0; i < MAX_BEES; i++)
+    {
+        if (!bees[i].active)
+            continue;
+
+        bees[i].x += bees[i].dir * bees[i].speed * dt;
+
+        // Turn around and drop down one grid row when hitting left/right edges
+        if (bees[i].x < minX)
+        {
+            bees[i].x = minX;
+            bees[i].dir = 1;
+            bees[i].y += static_cast<float>(cell);
+        }
+        else if (bees[i].x > maxX)
+        {
+            bees[i].x = maxX;
+            bees[i].dir = -1;
+            bees[i].y += static_cast<float>(cell);
+        }
+
+        if (bees[i].y > maxBeeY)
+        {
+            bees[i].y = maxBeeY;
+        }
+    }
+
+    checkBulletBeeCollision(a);
+}
+void drawBees(RenderWindow &window, Assets &a)
+{
+    for (int i = 0; i < MAX_BEES; i++)
+    {
+        if (!bees[i].active)
+            continue;
+
+        if (bees[i].type == BEE_TYPE_FAST)
+        {
+            a.fastSpr.setPosition(V(bees[i].x, bees[i].y));
+            window.draw(a.fastSpr);
+        }
+        else
+        {
+            a.beeSpr.setPosition(V(bees[i].x, bees[i].y));
+            window.draw(a.beeSpr);
+        }
+    }
+}
+#pragma endregion
+//---------------------------------------------------
 #pragma endregion
 //===================================================
