@@ -24,9 +24,9 @@ using namespace sf;
 struct Assets
 {
     // Texture class in SFML stored loaded image pixel data
-    Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex, bgTex, groundTex;
+    Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex, bgTex, groundTex, heartTex;
     // sprite class representing drawable 2D images
-    Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr, bgSpr, groundSpr;
+    Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr, bgSpr, groundSpr, heartSpr;
     // sound buffer stored short audio samples in memory
     SoundBuffer fireBuf, hitBuf, obstacleBuf;
     // sound represnts playable sound effect tied to sound buffer
@@ -38,7 +38,8 @@ struct Assets
 
     // CONTRUCTOR
     Assets() : playerSpr(playerTex), bulletSpr(bulletTex), beeSpr(beeTex), fastSpr(fastTex), birdSpr(birdTex),
-               combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex), bgSpr(bgTex), groundSpr(groundTex),
+               combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex),
+               bgSpr(bgTex), groundSpr(groundTex), heartSpr(heartTex),
                fireSnd(fireBuf), hitSnd(hitBuf), obstacleSnd(obstacleBuf) {}
 };
 //---------------------------------------
@@ -50,8 +51,8 @@ struct Assets
 // GLOBAL constants
 #pragma region Global Constants
 // screen and grid
-const int resolutionX = 960;
-const int resolutionY = 640;
+const int resolutionY = 840;
+const float resolutionX = static_cast<float>(resolutionY) * 1.5f;
 const int cell = 32;
 const int COLS = resolutionX / cell;
 const int ROWS = resolutionY / cell;
@@ -59,7 +60,7 @@ const int ROWS = resolutionY / cell;
 const int FIRST_TIER_ROW = 1;
 const int LAST_BEE_ROW = 16;
 const int FLOWER_ROW = 17;
-const int GROUND_ROW = 18;
+const float GROUND_ROW = ROWS - 1.5f;
 // game states
 const int STATE_MENU = 0;
 const int STATE_LEVEL_SELECT = 1;
@@ -88,6 +89,9 @@ int score = 0;
 int MAGSLeft = 3;
 int bulletsLeft = BULLETS_PER_MAG;
 int nextBonus = 20000;
+// Hearts
+const int MAX_LIVES = 3;
+int lives = MAX_LIVES;
 
 string banner = "";
 float bannerTimer = 0;
@@ -134,6 +138,7 @@ void resetBees(int currentLevel);
 void updateBees(Assets &a, float dt);
 void drawBees(RenderWindow &window, Assets &a);
 #pragma endregion
+void drawHearts(RenderWindow &window, Assets &a);
 //---------------------------------------
 #pragma endregion
 //===================================================
@@ -222,6 +227,7 @@ bool loadTextures(Assets &a)
     ok &= a.flowerTex.loadFromFile("Textures/obstacles.png");
     ok &= a.bgTex.loadFromFile("Textures/Background_lvl1.png");
     ok &= a.groundTex.loadFromFile("Textures/ground_lvl1.png");
+    ok &= a.heartTex.loadFromFile("Textures/heart.png");
     return ok;
 }
 // small sounds loading
@@ -332,6 +338,14 @@ void setupSprites(Assets &a)
     // flower
     a.flowerSpr.setTexture(a.flowerTex, true);
     //-----------------------------------------
+    // Heart icon scaled relative to cell size
+    const float HEART_TARGET_HEIGHT = static_cast<float>(cell) * 0.85f;
+    a.heartSpr.setTexture(a.heartTex, true);
+    if (a.heartTex.getSize().y > 0)
+    {
+        float heartScale = HEART_TARGET_HEIGHT / static_cast<float>(a.heartTex.getSize().y);
+        a.heartSpr.setScale(V(heartScale, heartScale));
+    }
 }
 // music
 void playMusic(Assets &a, int idx)
@@ -375,6 +389,7 @@ void resetSession()
     banner = "";
     bannerTimer = 0.0f;
     menuInder = 0;
+    lives = MAX_LIVES;
     resetBullets();
 }
 // window events if to start or close
@@ -435,6 +450,7 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
         drawPlayer(window, a);
         drawBullets(window, a);
         drawBees(window, a);
+        drawHearts(window, a);
     }
     window.display();
 }
@@ -1031,6 +1047,23 @@ void drawBees(RenderWindow &window, Assets &a)
     }
 }
 #pragma endregion
+void drawHearts(RenderWindow &window, Assets &a)
+{
+    float heartW = static_cast<float>(a.heartTex.getSize().x) * a.heartSpr.getScale().x;
+    float heartH = static_cast<float>(a.heartTex.getSize().y) * a.heartSpr.getScale().y;
+
+    float marginX = static_cast<float>(cell) * 0.5f;
+    float gap = static_cast<float>(cell) * 0.25f;
+    float bottomMargin = static_cast<float>(cell) * 0.35f;
+    float posY = static_cast<float>(resolutionY) - heartH - bottomMargin + 8.0f;
+
+    for (int i = 0; i < lives; i++)
+    {
+        float posX = marginX + static_cast<float>(i) * (heartW + gap);
+        a.heartSpr.setPosition(V(posX, posY));
+        window.draw(a.heartSpr);
+    }
+}
 //---------------------------------------------------
 #pragma endregion
 //===================================================
