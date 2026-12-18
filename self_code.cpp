@@ -229,7 +229,7 @@ bool loadSounds(Assets &a)
 {
     bool ok = 1;
     ok &= a.fireBuf.loadFromFile("Sound Effects/bullet.wav"); // fire sound
-    ok &= a.hitBuf.loadFromFile("Sound Effects/hit.wav");     // beehit sound effect
+    ok &= a.hitBuf.loadFromFile("Sound Effects/kill.wav");    // beehit sound effect
     ok &= a.obstacleBuf.loadFromFile("Sound Effects/Obstacle.wav");
     return ok;
 }
@@ -684,8 +684,8 @@ void drawPlayer(RenderWindow &window, Assets &a)
 // Shooting & Ammo-DEFN
 #pragma region Shooting System Defn
 const int MAX_ACTIVE_BULLETS = 64;
-const float BULLET_SPEED = 720.0f;
-const float FIRE_COOLDOWN = 0.14f;
+const float BULLET_SPEED = 600.0f;
+const float FIRE_COOLDOWN = 0.3f;
 const float RELOAD_TIME = 0.60f;
 struct Bullet
 {
