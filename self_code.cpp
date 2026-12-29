@@ -4,6 +4,7 @@
 #include <SFML/Graphics.hpp>
 #include <SFML/Audio.hpp>
 #include <optional>
+#include <cmath>
 using namespace std;
 using namespace sf;
 //===================================================
@@ -138,6 +139,23 @@ void resetBees(int currentLevel);
 void updateBees(Assets &a, float dt);
 void drawBees(RenderWindow &window, Assets &a);
 #pragma endregion
+//        HONEYCOMB / HIVE - DECLR
+#pragma region Comb System Declr
+void resetCombs(int currentLevel);
+float getCombWidth(Assets &a, bool isRed);
+float getCombHeight(Assets &a, bool isRed);
+void spawnCombAt(float x, float y, bool isRed);
+void checkBulletCombCollision(Assets &a);
+bool checkBeeCombCollision(Assets &a, float &x, float &y, int &dir, float halfW, float halfH, float cellH);
+void drawCombs(RenderWindow &window, Assets &a);
+#pragma endregion
+//           BIRD SYSTEM - DECLR
+#pragma region Bird System Declr
+void resetBird();
+void updateBird(Assets &a, float dt);
+void drawBird(RenderWindow &window, Assets &a);
+#pragma endregion
+//==========================================
 void drawHearts(RenderWindow &window, Assets &a);
 //---------------------------------------
 #pragma endregion
@@ -179,6 +197,8 @@ int main()
             updatePlayer(assets, dt);
             updateBullets(assets, dt);
             updateBees(assets, dt);
+            updateBird(assets, dt);
+            checkBulletCombCollision(assets);
         }
         renderFrame(window, assets, dt);
     }
@@ -288,13 +308,13 @@ void setupSprites(Assets &a)
     // land level1
     const float GROUND_TARGET_HEIGHT = static_cast<float>(cell) * 2.0f;
     a.groundSpr.setTexture(a.groundTex, true);
-    if (a.groundTex.getSize().x > 0)
+    if (a.groundTex.getSize().x > 0 && a.groundTex.getSize().y > 0)
     {
         float groundScaleX = static_cast<float>(resolutionX) / static_cast<float>(a.groundTex.getSize().x);
         float groundScaleY = GROUND_TARGET_HEIGHT / static_cast<float>(a.groundTex.getSize().y);
         a.groundSpr.setScale(V(groundScaleX, groundScaleY));
     }
-    a.groundSpr.setPosition(V(0.0f, static_cast<float>(GROUND_ROW * cell)));
+    a.groundSpr.setPosition(V(0.0f, static_cast<float>(GROUND_ROW) * static_cast<float>(cell)));
     //-----------------------------------------
     // player
     float s = getPlayerScale(a);
@@ -303,40 +323,77 @@ void setupSprites(Assets &a)
     //-----------------------------------------
     // bullet
     a.bulletSpr.setTexture(a.bulletTex, true);
+    if (a.bulletTex.getSize().y > 0)
+    {
+        float bulletScale = (static_cast<float>(cell) * 0.5f) / static_cast<float>(a.bulletTex.getSize().y);
+        a.bulletSpr.setScale(V(bulletScale, bulletScale));
+    }
     //-----------------------------------------
     // regular bee
-    Vector2f beeCenter(
-        static_cast<float>(a.beeTex.getSize().x) * 0.5f,
-        static_cast<float>(a.beeTex.getSize().y) * 0.5f);
-
     a.beeSpr.setTexture(a.beeTex, true);
-    a.beeSpr.setOrigin(beeCenter);
+    if (a.beeTex.getSize().x > 0 && a.beeTex.getSize().y > 0)
+    {
+        float beeScale = (static_cast<float>(cell) * 0.9f) / static_cast<float>(a.beeTex.getSize().y);
+        a.beeSpr.setScale(V(beeScale, beeScale));
+        a.beeSpr.setOrigin(V(static_cast<float>(a.beeTex.getSize().x) * 0.5f,
+                             static_cast<float>(a.beeTex.getSize().y) * 0.5f));
+    }
     //-----------------------------------------
     // FAST BEE
-    Vector2f fastCenter(
-        static_cast<float>(a.fastTex.getSize().x) * 0.5f,
-        static_cast<float>(a.fastTex.getSize().y) * 0.5f);
     a.fastSpr.setTexture(a.fastTex, true);
-    a.fastSpr.setOrigin(fastCenter);
+    if (a.fastTex.getSize().x > 0 && a.fastTex.getSize().y > 0)
+    {
+        float fastScale = (static_cast<float>(cell) * 0.9f) / static_cast<float>(a.fastTex.getSize().y);
+        a.fastSpr.setScale(V(fastScale, fastScale));
+        a.fastSpr.setOrigin(V(static_cast<float>(a.fastTex.getSize().x) * 0.5f,
+                              static_cast<float>(a.fastTex.getSize().y) * 0.5f));
+    }
     //----------------------------------------
-    // Bird
+    // Bird (supports 2-frame side-by-side sheet or single frame)
     a.birdSpr.setTexture(a.birdTex, true);
-    a.birdSpr.setOrigin(V(16, 0));
+    Vector2u birdSize = a.birdTex.getSize();
+    if (birdSize.x > 0 && birdSize.y > 0)
+    {
+        bool isSheet = (birdSize.x >= birdSize.y * 1.6f);
+        float frameW = isSheet ? static_cast<float>(birdSize.x) * 0.5f : static_cast<float>(birdSize.x);
+        float frameH = static_cast<float>(birdSize.y);
+
+        float birdScale = (static_cast<float>(cell) * 1.3f) / frameH;
+        a.birdSpr.setScale(V(birdScale, birdScale));
+        a.birdSpr.setOrigin(V(frameW * 0.5f, frameH * 0.5f));
+    }
     //-----------------------------------------
     // Honey Comb
     a.combSpr.setTexture(a.combTex, true);
-    a.combSpr.setScale(V(0.5f, 0.5f));
+    if (a.combTex.getSize().y > 0)
+    {
+        float combScale = (static_cast<float>(cell) * 0.85f) / static_cast<float>(a.combTex.getSize().y);
+        a.combSpr.setScale(V(combScale, combScale));
+    }
     //-----------------------------------------
     // red Comb
     a.redCombSpr.setTexture(a.redCombTex, true);
-    a.redCombSpr.setScale(V(0.5f, 0.5f));
+    if (a.redCombTex.getSize().y > 0)
+    {
+        float redCombScale = (static_cast<float>(cell) * 0.85f) / static_cast<float>(a.redCombTex.getSize().y);
+        a.redCombSpr.setScale(V(redCombScale, redCombScale));
+    }
     //-----------------------------------------
     // hive
     a.hiveSpr.setTexture(a.hiveTex, true);
-    a.hiveSpr.setScale(V(0.5f, 0.5f));
+    if (a.hiveTex.getSize().y > 0)
+    {
+        float hiveScale = (static_cast<float>(cell) * 1.1f) / static_cast<float>(a.hiveTex.getSize().y);
+        a.hiveSpr.setScale(V(hiveScale, hiveScale));
+    }
     //-----------------------------------------
     // flower
     a.flowerSpr.setTexture(a.flowerTex, true);
+    if (a.flowerTex.getSize().y > 0)
+    {
+        float flowerScale = (static_cast<float>(cell) * 0.9f) / static_cast<float>(a.flowerTex.getSize().y);
+        a.flowerSpr.setScale(V(flowerScale, flowerScale));
+    }
     //-----------------------------------------
     // Heart icon scaled relative to cell size
     const float HEART_TARGET_HEIGHT = static_cast<float>(cell) * 0.85f;
@@ -391,6 +448,7 @@ void resetSession()
     menuInder = 0;
     lives = MAX_LIVES;
     resetBullets();
+    resetBird();
 }
 // window events if to start or close
 void handleWindowEvents(RenderWindow &window, bool &running)
@@ -449,7 +507,9 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
         }
         drawPlayer(window, a);
         drawBullets(window, a);
+        drawCombs(window, a);
         drawBees(window, a);
+        drawBird(window, a);
         drawHearts(window, a);
     }
     window.display();
@@ -514,6 +574,7 @@ void updateMenu(Assets &a, float dt, bool &running, RenderWindow &window)
             level = chosenLevel;
             resetPlayer(a);
             resetBees(chosenLevel);
+            resetCombs(chosenLevel);
             gameState = STATE_PLAYING;
             keyCooldown = 0.20f;
         }
@@ -944,9 +1005,9 @@ void checkBulletBeeCollision(Assets &a)
     float bulletW = static_cast<float>(a.bulletTex.getSize().x) * a.bulletSpr.getScale().x;
     float bulletH = static_cast<float>(a.bulletTex.getSize().y) * a.bulletSpr.getScale().y;
     if (bulletW <= 0.0f)
-        bulletW = 8.0f;
+        bulletW = static_cast<float>(cell) * 0.25f;
     if (bulletH <= 0.0f)
-        bulletH = 16.0f;
+        bulletH = static_cast<float>(cell) * 0.5f;
 
     for (int b = 0; b < MAX_ACTIVE_BULLETS; b++)
     {
@@ -962,16 +1023,23 @@ void checkBulletBeeCollision(Assets &a)
             float beeHalfH = 0.0f;
             getBeeHalfExtents(a, bees[i].type, beeHalfW, beeHalfH);
 
-            // bool to check
             bool overlapX = (bullets[b].x < bees[i].x + beeHalfW) &&
                             (bullets[b].x + bulletW > bees[i].x - beeHalfW);
             bool overlapY = (bullets[b].y < bees[i].y + beeHalfH) &&
                             (bullets[b].y + bulletH > bees[i].y - beeHalfH);
+
             if (overlapX && overlapY)
             {
+                bool isFast = (bees[i].type == BEE_TYPE_FAST);
+                float combW = getCombWidth(a, isFast);
+                float combH = getCombHeight(a, isFast);
+                float combX = bees[i].x - combW * 0.5f;
+                float combY = bees[i].y - combH * 0.5f;
+                spawnCombAt(combX, combY, isFast);
+
                 bullets[b].active = false;
                 bees[i].active = false;
-                score += (bees[i].type == BEE_TYPE_FAST) ? 250 : 100;
+                score += isFast ? 250 : 100;
                 a.hitSnd.play();
                 break;
             }
@@ -995,7 +1063,7 @@ void updateBees(Assets &a, float dt)
     }
 
     float minX = static_cast<float>(cell);
-    float maxX = static_cast<float>(resolutionX - cell);
+    float maxX = static_cast<float>(resolutionX) - static_cast<float>(cell);
     float maxBeeY = static_cast<float>(LAST_BEE_ROW * cell);
 
     for (int i = 0; i < MAX_BEES; i++)
@@ -1018,6 +1086,13 @@ void updateBees(Assets &a, float dt)
             bees[i].dir = -1;
             bees[i].y += static_cast<float>(cell);
         }
+
+        float beeHalfW = 0.0f;
+        float beeHalfH = 0.0f;
+        getBeeHalfExtents(a, bees[i].type, beeHalfW, beeHalfH);
+
+        checkBeeCombCollision(a, bees[i].x, bees[i].y, bees[i].dir,
+                              beeHalfW, beeHalfH, static_cast<float>(cell));
 
         if (bees[i].y > maxBeeY)
         {
@@ -1064,6 +1139,380 @@ void drawHearts(RenderWindow &window, Assets &a)
         window.draw(a.heartSpr);
     }
 }
+//==========================================
+//         HONEYCOMB / HIVE - DEFN
+//==========================================
+#pragma region Comb System Defn
+const int MAX_COMBS = 128;
+
+struct Comb
+{
+    bool active;
+    bool isRed;
+    int hp;
+    float x;
+    float y;
+};
+
+Comb combs[MAX_COMBS];
+
+float getCombWidth(Assets &a, bool isRed)
+{
+    Texture &tex = isRed ? a.redCombTex : a.combTex;
+    Sprite &spr = isRed ? a.redCombSpr : a.combSpr;
+    return static_cast<float>(tex.getSize().x) * spr.getScale().x;
+}
+
+float getCombHeight(Assets &a, bool isRed)
+{
+    Texture &tex = isRed ? a.redCombTex : a.combTex;
+    Sprite &spr = isRed ? a.redCombSpr : a.combSpr;
+    return static_cast<float>(tex.getSize().y) * spr.getScale().y;
+}
+
+void spawnCombAt(float x, float y, bool isRed)
+{
+    for (int i = 0; i < MAX_COMBS; i++)
+    {
+        if (!combs[i].active)
+        {
+            combs[i].active = true;
+            combs[i].isRed = isRed;
+            combs[i].hp = isRed ? 3 : 2;
+            combs[i].x = x;
+            combs[i].y = y;
+            return;
+        }
+    }
+}
+
+void resetCombs(int currentLevel)
+{
+    (void)currentLevel;
+
+    for (int i = 0; i < MAX_COMBS; i++)
+    {
+        combs[i].active = false;
+        combs[i].isRed = false;
+        combs[i].hp = 0;
+        combs[i].x = 0.0f;
+        combs[i].y = 0.0f;
+    }
+}
+
+void checkBulletCombCollision(Assets &a)
+{
+    float bulletW = static_cast<float>(a.bulletTex.getSize().x) * a.bulletSpr.getScale().x;
+    float bulletH = static_cast<float>(a.bulletTex.getSize().y) * a.bulletSpr.getScale().y;
+
+    for (int b = 0; b < MAX_ACTIVE_BULLETS; b++)
+    {
+        if (!bullets[b].active)
+            continue;
+
+        for (int i = 0; i < MAX_COMBS; i++)
+        {
+            if (!combs[i].active)
+                continue;
+
+            float cw = getCombWidth(a, combs[i].isRed);
+            float ch = getCombHeight(a, combs[i].isRed);
+
+            bool overlapX = (bullets[b].x < combs[i].x + cw) && (bullets[b].x + bulletW > combs[i].x);
+            bool overlapY = (bullets[b].y < combs[i].y + ch) && (bullets[b].y + bulletH > combs[i].y);
+
+            if (overlapX && overlapY)
+            {
+                bullets[b].active = false;
+                combs[i].hp--;
+                a.obstacleSnd.play();
+
+                if (combs[i].hp <= 0)
+                {
+                    combs[i].active = false;
+                    score += combs[i].isRed ? 150 : 50;
+                }
+                break;
+            }
+        }
+    }
+}
+
+bool checkBeeCombCollision(Assets &a, float &x, float &y, int &dir, float beeHalfW, float beeHalfH, float cellH)
+{
+    for (int i = 0; i < MAX_COMBS; i++)
+    {
+        if (!combs[i].active)
+            continue;
+
+        float cw = getCombWidth(a, combs[i].isRed);
+        float ch = getCombHeight(a, combs[i].isRed);
+
+        bool overlapX = (x + beeHalfW > combs[i].x) && (x - beeHalfW < combs[i].x + cw);
+        bool overlapY = (y + beeHalfH > combs[i].y) && (y - beeHalfH < combs[i].y + ch);
+
+        if (overlapX && overlapY)
+        {
+            dir = -dir;
+            x += static_cast<float>(dir) * (cellH * 0.25f);
+            y += cellH;
+            return true;
+        }
+    }
+    return false;
+}
+
+void drawCombs(RenderWindow &window, Assets &a)
+{
+    for (int i = 0; i < MAX_COMBS; i++)
+    {
+        if (!combs[i].active)
+            continue;
+
+        if (combs[i].isRed)
+        {
+            a.redCombSpr.setPosition(V(combs[i].x, combs[i].y));
+            window.draw(a.redCombSpr);
+        }
+        else
+        {
+            a.combSpr.setPosition(V(combs[i].x, combs[i].y));
+            window.draw(a.combSpr);
+        }
+    }
+}
+#pragma endregion
+//==========================================
+//            BIRD SYSTEM - DEFN
+//==========================================
+#pragma region Bird System Defn
+struct Bird
+{
+    bool active;
+    float x;
+    float y;
+    float speed;
+    float spawnTimer;
+    float animTimer;
+    int animFrame;     // 0 or 1 for 2-frame sprite sheet
+    float hitCooldown; // Prevents instant multi-hit life drain
+    int targetCombIdx;
+};
+
+Bird bird;
+
+static float getBirdDrawWidth(Assets &a)
+{
+    Vector2u texSize = a.birdTex.getSize();
+    float frameW = (texSize.x >= texSize.y * 1.6f)
+                       ? static_cast<float>(texSize.x) * 0.5f
+                       : static_cast<float>(texSize.x);
+    return frameW * a.birdSpr.getScale().x;
+}
+
+static float getBirdDrawHeight(Assets &a)
+{
+    return static_cast<float>(a.birdTex.getSize().y) * a.birdSpr.getScale().y;
+}
+
+void resetBird()
+{
+    bird.active = false;
+    bird.x = 0.0f;
+    bird.y = 0.0f;
+    bird.speed = static_cast<float>(cell) * 4.5f;
+    bird.spawnTimer = 5.0f;
+    bird.animTimer = 0.0f;
+    bird.animFrame = 0;
+    bird.hitCooldown = 0.0f;
+    bird.targetCombIdx = -1;
+}
+
+static int findNearestComb()
+{
+    int bestIdx = -1;
+    float bestDistSq = 1e30f;
+
+    for (int i = 0; i < MAX_COMBS; i++)
+    {
+        if (!combs[i].active)
+            continue;
+
+        float dx = combs[i].x - bird.x;
+        float dy = combs[i].y - bird.y;
+        float dSq = dx * dx + dy * dy;
+        if (dSq < bestDistSq)
+        {
+            bestDistSq = dSq;
+            bestIdx = i;
+        }
+    }
+    return bestIdx;
+}
+
+static void spawnBird(Assets &a)
+{
+    int target = findNearestComb();
+    if (target == -1)
+        return;
+
+    float birdH = getBirdDrawHeight(a);
+    float spawnY = static_cast<float>(FIRST_TIER_ROW * cell) + birdH * 0.5f;
+    bool fromLeft = (rand() % 2 == 0);
+
+    bird.active = true;
+    bird.targetCombIdx = target;
+    bird.x = fromLeft ? -getBirdDrawWidth(a) * 0.5f
+                      : static_cast<float>(resolutionX) + getBirdDrawWidth(a) * 0.5f;
+    bird.y = spawnY;
+    bird.animTimer = 0.0f;
+    bird.animFrame = 0;
+    bird.hitCooldown = 0.0f;
+}
+
+static void checkBulletBirdCollision(Assets &a)
+{
+    if (!bird.active || bird.hitCooldown > 0.0f)
+        return;
+
+    float bulletW = static_cast<float>(a.bulletTex.getSize().x) * a.bulletSpr.getScale().x;
+    float bulletH = static_cast<float>(a.bulletTex.getSize().y) * a.bulletSpr.getScale().y;
+    if (bulletW <= 0.0f)
+        bulletW = static_cast<float>(cell) * 0.25f;
+    if (bulletH <= 0.0f)
+        bulletH = static_cast<float>(cell) * 0.5f;
+
+    float halfW = getBirdDrawWidth(a) * 0.4f;
+    float halfH = getBirdDrawHeight(a) * 0.4f;
+
+    for (int b = 0; b < MAX_ACTIVE_BULLETS; b++)
+    {
+        if (!bullets[b].active)
+            continue;
+
+        bool overlapX = (bullets[b].x < bird.x + halfW) && (bullets[b].x + bulletW > bird.x - halfW);
+        bool overlapY = (bullets[b].y < bird.y + halfH) && (bullets[b].y + bulletH > bird.y - halfH);
+
+        if (overlapX && overlapY)
+        {
+            bullets[b].active = false;
+            lives--;
+            bird.hitCooldown = 0.6f;
+            bird.active = false;
+            bird.spawnTimer = 6.0f;
+
+            a.obstacleSnd.play();
+
+            if (lives <= 0)
+            {
+                lives = 0;
+                gameState = STATE_GAME_OVER;
+            }
+            break;
+        }
+    }
+}
+
+void updateBird(Assets &a, float dt)
+{
+    if (bird.hitCooldown > 0.0f)
+    {
+        bird.hitCooldown -= dt;
+        if (bird.hitCooldown < 0.0f)
+            bird.hitCooldown = 0.0f;
+    }
+
+    if (!bird.active)
+    {
+        bird.spawnTimer -= dt;
+        if (bird.spawnTimer <= 0.0f)
+        {
+            spawnBird(a);
+            bird.spawnTimer = 5.0f;
+        }
+        return;
+    }
+
+    // Wing flap animation
+    bird.animTimer += dt;
+    if (bird.animTimer >= 0.14f)
+    {
+        bird.animTimer = 0.0f;
+        bird.animFrame = (bird.animFrame == 0) ? 1 : 0;
+    }
+
+    // Re-target if current comb disappeared
+    if (bird.targetCombIdx < 0 || bird.targetCombIdx >= MAX_COMBS || !combs[bird.targetCombIdx].active)
+    {
+        bird.targetCombIdx = findNearestComb();
+    }
+
+    float goalX = static_cast<float>(resolutionX) * 0.5f;
+    float goalY = static_cast<float>(GROUND_ROW * cell) - static_cast<float>(cell) * 2.0f;
+
+    if (bird.targetCombIdx != -1)
+    {
+        float cw = getCombWidth(a, combs[bird.targetCombIdx].isRed);
+        float ch = getCombHeight(a, combs[bird.targetCombIdx].isRed);
+        goalX = combs[bird.targetCombIdx].x + cw * 0.5f;
+        goalY = combs[bird.targetCombIdx].y + ch * 0.5f;
+    }
+
+    float dx = goalX - bird.x;
+    float dy = goalY - bird.y;
+    float distSq = dx * dx + dy * dy;
+
+    if (distSq > 1.0f)
+    {
+        float invLen = 1.0f / sqrt(distSq);
+        bird.x += dx * invLen * bird.speed * dt;
+        bird.y += dy * invLen * bird.speed * dt;
+    }
+
+    // Collect/consume the target hive on arrival
+    if (bird.targetCombIdx != -1)
+    {
+        float eatRadius = static_cast<float>(cell) * 0.75f;
+        if (distSq <= eatRadius * eatRadius)
+        {
+            combs[bird.targetCombIdx].active = false;
+            bird.targetCombIdx = findNearestComb();
+            if (bird.targetCombIdx == -1)
+            {
+                bird.active = false;
+                bird.spawnTimer = 5.0f;
+            }
+        }
+    }
+
+    checkBulletBirdCollision(a);
+}
+
+void drawBird(RenderWindow &window, Assets &a)
+{
+    if (!bird.active)
+        return;
+
+    Vector2u texSize = a.birdTex.getSize();
+    if (texSize.x == 0 || texSize.y == 0)
+        return;
+
+    bool isSheet = (texSize.x >= texSize.y * 1.6f);
+    int frameW = isSheet ? static_cast<int>(texSize.x / 2) : static_cast<int>(texSize.x);
+    int frameH = static_cast<int>(texSize.y);
+
+#ifdef SFML3
+    IntRect rect(Vector2i(bird.animFrame * frameW, 0), Vector2i(frameW, frameH));
+#else
+    IntRect rect(bird.animFrame * frameW, 0, frameW, frameH);
+#endif
+    a.birdSpr.setTextureRect(rect);
+    a.birdSpr.setOrigin(V(static_cast<float>(frameW) * 0.5f, static_cast<float>(frameH) * 0.5f));
+    a.birdSpr.setPosition(V(bird.x, bird.y));
+    window.draw(a.birdSpr);
+}
+#pragma endregion
+
 //---------------------------------------------------
 #pragma endregion
 //===================================================
