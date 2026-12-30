@@ -36,7 +36,7 @@ struct Assets
     // sound represnts playable sound effect tied to sound buffer
     Sound fireSnd, hitSnd, obstacleSnd;
     // music streams longer bg music
-    Music music[3];
+    Music music[4];
     // has stored loaded font data
     Font font;
     Texture moveTex, staticFireTex, recoilTex;
@@ -268,7 +268,7 @@ int main()
     // starting
     resetSession();
     // playing music
-    playMusic(assets, 1);
+    int currentTrack = -1;
     // createing window
     RenderWindow window;
     createGameWindow(window);
@@ -300,6 +300,12 @@ int main()
         else if (gameState == STATE_GAME_OVER || gameState == STATE_LEVEL_COMPLETE || gameState == STATE_VICTORY)
         {
             updateEndStates(assets, dt, running, window);
+        }
+        int track = (gameState == STATE_MENU || gameState == STATE_LEVEL_SELECT) ? 3 : level - 1;
+        if (track != currentTrack)
+        {
+            playMusic(assets, track);
+            currentTrack = track;
         }
         renderFrame(window, assets, dt);
     }
@@ -466,9 +472,10 @@ bool loadSounds(Assets &a)
 bool loadMusic(Assets &a)
 {
     bool ok = true;
-    ok &= a.music[0].openFromFile("Music/risk.ogg");            // level 1 music
-    ok &= a.music[1].openFromFile("Music/magical_journey.ogg"); // starting & level 2 music
-    ok &= a.music[2].openFromFile("Music/Music3.ogg");          // level 3 music
+    ok &= a.music[0].openFromFile("Music/lvl1.ogg");            // level 1 music
+    ok &= a.music[1].openFromFile("Music/lvl2.mp3");            // level 2 music
+    ok &= a.music[2].openFromFile("Music/lvl3.mp3");            // level 3 music
+    ok &= a.music[3].openFromFile("Music/magical_journey.ogg"); // menu music
     return ok;
 }
 // font loading
@@ -691,7 +698,7 @@ void setupSprites(Assets &a)
 // music
 void playMusic(Assets &a, int idx)
 {
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < 4; i++)
     {
         a.music[i].stop();
     }
@@ -974,9 +981,9 @@ void drawMenu(RenderWindow &window, Assets &a)
     {
 #ifdef SFML3
         Text heading(a.font, "CHOOSE LEVEL", 40);
-        Text lvl1(a.font, (menuInder == 0 ? ">LEVEL 1" : " LEVEL 1"), 28);
-        Text lvl2(a.font, (menuInder == 1 ? ">LEVEL 2" : " LEVEL 2"), 28);
-        Text lvl3(a.font, (menuInder == 2 ? ">LEVEL 3" : " LEVEL 3"), 28);
+        Text lvl1(a.font, (menuInder == 0 ? ">LEVEL 1" : " LEVEL 1 * EASY"), 28);
+        Text lvl2(a.font, (menuInder == 1 ? ">LEVEL 2" : " LEVEL 2 * MEDIUM"), 28);
+        Text lvl3(a.font, (menuInder == 2 ? ">LEVEL 3" : " LEVEL 3 * HARD"), 28);
         Text hint(a.font, "W/S or Up/Down to choose, Enter/Space to start", 18);
 #else
         Text heading("CHOOSE LEVEL", a.font, 40);
