@@ -26,10 +26,10 @@ struct Assets
 {
     // Texture class in SFML stored loaded image pixel data
     Texture playerTex, bulletTex, beeTex, fastTex, birdTex, combTex, redCombTex, hiveTex, flowerTex,
-        bgTex, bg2Tex, bg3Tex, groundTex, ground2Tex, ground3Tex, lavaTex, heartTex, hiveEnemyTex, arrowTex;
+        bgTex, bg2Tex, bg3Tex, groundTex, ground2Tex, ground3Tex, lavaTex, heartTex, hiveEnemyTex, arrowTex, seedTex, bushTex;
     // sprite class representing drawable 2D images
     Sprite playerSpr, bulletSpr, beeSpr, fastSpr, birdSpr, combSpr, redCombSpr, hiveSpr, flowerSpr,
-        bgSpr, bg2Spr, bg3Spr, groundSpr, ground2Spr, ground3Spr, lavaSpr, heartSpr, hiveEnemySpr, arrowSpr;
+        bgSpr, bg2Spr, bg3Spr, groundSpr, ground2Spr, ground3Spr, lavaSpr, heartSpr, hiveEnemySpr, arrowSpr, seedSpr, bushSpr;
 
     // sound buffer stored short audio samples in memory
     SoundBuffer fireBuf, hitBuf, obstacleBuf;
@@ -47,7 +47,7 @@ struct Assets
                combSpr(combTex), redCombSpr(redCombTex), hiveSpr(hiveTex), flowerSpr(flowerTex),
                bgSpr(bgTex), bg2Spr(bg2Tex), bg3Spr(bg3Tex),
                groundSpr(groundTex), ground2Spr(ground2Tex), ground3Spr(ground3Tex),
-               lavaSpr(lavaTex), heartSpr(heartTex), hiveEnemySpr(hiveEnemyTex), arrowSpr(arrowTex),
+               lavaSpr(lavaTex), heartSpr(heartTex), hiveEnemySpr(hiveEnemyTex), arrowSpr(arrowTex), seedSpr(seedTex), bushSpr(bushTex),
                fireSnd(fireBuf), hitSnd(hitBuf), obstacleSnd(obstacleBuf) {}
 };
 //---------------------------------------
@@ -145,6 +145,12 @@ const float HIVE_FIRE_INTERVAL = 2.4f;
 const float PLAYER_HIT_INVULN = 1.2f;
 const int HIVE_MAX_HP = 12;
 const float SHOT_ANIM_DURATION = 0.3f;
+// Seed drops -> Bush obstacles
+const int MAX_SEED_DROPS = 8;
+const int MAX_BUSHES = 10;
+const float SEED_FALL_SPEED = 190.0f;
+const float SEED_SPAWN_MIN = 5.0f;
+const float SEED_SPAWN_MAX = 9.5f;
 #pragma endregion
 // screen setting
 #pragma region screen views
@@ -237,6 +243,13 @@ void resetHiveEnemy();
 void updateHiveEnemy(Assets &a, float dt);
 void drawHiveEnemy(RenderWindow &window, Assets &a);
 #pragma endregion
+// Bush&seed
+#pragma region Bush Obstacle Declr
+void resetBushSystem();
+void updateBushSystem(Assets &a, float dt);
+void checkBulletBushSeedCollision(Assets &a);
+void drawBushSystem(RenderWindow &window, Assets &a);
+#pragma endregion
 //---------------------------------------
 #pragma endregion
 //===================================================
@@ -279,6 +292,7 @@ int main()
             updateBees(assets, dt);
             updateBird(assets, dt);
             updateHiveEnemy(assets, dt);
+            updateBushSystem(assets, dt);
             updateLavaHazard(assets, dt);
             updateLifeDrops(assets, dt);
             checkBulletCombCollision(assets);
@@ -435,6 +449,8 @@ bool loadTextures(Assets &a)
     ok &= a.ground3Tex.loadFromFile("Textures/ground_lvl3.png");
     ok &= a.hiveEnemyTex.loadFromFile("Textures/hive_enemy.png");
     ok &= a.arrowTex.loadFromFile("Textures/arrow.png");
+    ok &= a.seedTex.loadFromFile("Textures/seed.png");
+    ok &= a.bushTex.loadFromFile("Textures/obstacles.png");
     return ok;
 }
 // small sounds loading
@@ -655,6 +671,22 @@ void setupSprites(Assets &a)
         a.arrowSpr.setOrigin(V(static_cast<float>(a.arrowTex.getSize().x) * 0.5f,
                                static_cast<float>(a.arrowTex.getSize().y) * 0.5f));
     }
+    // Falling seeds
+    // Falling seeds
+    a.seedSpr.setTexture(a.seedTex, true);
+    a.seedTex.setSmooth(true);
+    if (a.seedTex.getSize().y > 0)
+    {
+        float sScale = (static_cast<float>(cell) * 2.3f) / static_cast<float>(a.seedTex.getSize().y);
+        a.seedSpr.setScale(V(sScale, sScale));
+    }
+    // Grounded bushes (sized so player can jump over them)
+    a.bushSpr.setTexture(a.bushTex, true);
+    if (a.bushTex.getSize().y > 0)
+    {
+        float bScale = (static_cast<float>(cell) * 1.35f) / static_cast<float>(a.bushTex.getSize().y);
+        a.bushSpr.setScale(V(bScale, bScale));
+    }
 }
 // music
 void playMusic(Assets &a, int idx)
@@ -700,6 +732,7 @@ void resetSession()
     bannerTimer = 0.0f;
     menuInder = 0;
     lives = MAX_LIVES;
+    resetBushSystem();
     resetLifeDrops();
     resetBullets();
     resetBird();
@@ -803,6 +836,7 @@ void renderFrame(RenderWindow &window, Assets &a, float dt)
             window.draw(a.ground3Spr);
             drawLavaHazard(window, a);
         }
+        drawBushSystem(window, a);
         drawPlayer(window, a);
         drawBullets(window, a);
         drawCombs(window, a);
@@ -1228,7 +1262,7 @@ float shotAnimTimer = 0.0f;
 float playerInvulnTimer = 0.0f;
 
 const float Player_Speed = 320.0f;
-const float Jump_speed = -560.f;
+const float Jump_speed = -620.f;
 const float Gravity = 1450.0f;
 const float Player_target_height = static_cast<float>(cell) * 2.2f;
 const float GROUND_SURFACE_OFFSET = 2.0f * cell;
@@ -2536,6 +2570,7 @@ static void startLevel(Assets &a, int chosenLevel)
     resetBees(chosenLevel);
     resetCombs(chosenLevel);
     resetHiveEnemy();
+    resetBushSystem();
     gameState = STATE_PLAYING;
 }
 void updateEndStates(Assets &a, float dt, bool &running, RenderWindow &window)
@@ -2662,7 +2697,265 @@ void drawEndStates(RenderWindow &window, Assets &a)
     window.draw(hint);
 }
 #pragma endregion
+// seed & bush
+#pragma region Bush Obstacle Defn
+struct SeedDrop
+{
+    bool active;
+    float x;
+    float y;
+    float swayPhase;
+};
 
+struct BushObstacle
+{
+    bool active;
+    float x;
+    float y;
+    int hp;
+};
+
+SeedDrop seeds[MAX_SEED_DROPS];
+BushObstacle bushes[MAX_BUSHES];
+float seedSpawnTimer = 6.0f;
+
+static float getSeedWidth(Assets &a)
+{
+    float w = static_cast<float>(a.seedTex.getSize().x / 5) * a.seedSpr.getScale().x;
+    return (w > 0.0f) ? w : static_cast<float>(cell) * 0.6f;
+}
+
+static float getSeedHeight(Assets &a)
+{
+    float h = static_cast<float>(a.seedTex.getSize().y) * a.seedSpr.getScale().y;
+    return (h > 0.0f) ? h : static_cast<float>(cell) * 0.85f;
+}
+
+static float getBushWidth(Assets &a)
+{
+    float w = static_cast<float>(a.bushTex.getSize().x) * a.bushSpr.getScale().x;
+    return (w > 0.0f) ? w : static_cast<float>(cell) * 1.0f;
+}
+
+static float getBushHeight(Assets &a)
+{
+    float h = static_cast<float>(a.bushTex.getSize().y) * a.bushSpr.getScale().y;
+    return (h > 0.0f) ? h : static_cast<float>(cell) * 1.1f;
+}
+
+void resetBushSystem()
+{
+    for (int i = 0; i < MAX_SEED_DROPS; i++)
+    {
+        seeds[i].active = false;
+        seeds[i].x = 0.0f;
+        seeds[i].y = 0.0f;
+        seeds[i].swayPhase = 0.0f;
+    }
+    for (int i = 0; i < MAX_BUSHES; i++)
+    {
+        bushes[i].active = false;
+        bushes[i].x = 0.0f;
+        bushes[i].y = 0.0f;
+        bushes[i].hp = 0;
+    }
+    seedSpawnTimer = 5.5f;
+}
+
+static void spawnSeedDrop(Assets &a)
+{
+    float seedW = getSeedWidth(a);
+    float seedH = getSeedHeight(a);
+
+    for (int i = 0; i < MAX_SEED_DROPS; i++)
+    {
+        if (!seeds[i].active)
+        {
+            float margin = static_cast<float>(cell) * 1.2f;
+            float usableW = resolutionX - margin * 2.0f - seedW;
+            if (usableW < 1.0f)
+                usableW = 1.0f;
+
+            seeds[i].active = true;
+            seeds[i].x = margin + static_cast<float>(rand() % static_cast<int>(usableW));
+            seeds[i].y = -seedH;
+            seeds[i].swayPhase = static_cast<float>(rand() % 628) * 0.01f;
+            return;
+        }
+    }
+}
+
+static void plantBushAt(Assets &a, float x)
+{
+    float bushW = getBushWidth(a);
+    float bushH = getBushHeight(a);
+    float groundY = getPlayerGroundY() + getPlayerHeight(a);
+
+    // Keep bushes off the outer lava edges in Levels 2 & 3
+    float segW = resolutionX / 7.0f;
+    float minX = (level == 2 || level == 3) ? (segW + 8.0f) : (cell * 0.5f);
+    float maxX = (level == 2 || level == 3) ? (resolutionX - segW - bushW - 8.0f) : (resolutionX - bushW - cell * 0.5f);
+    if (x < minX)
+        x = minX;
+    if (x > maxX)
+        x = maxX;
+
+    int slot = -1;
+    for (int i = 0; i < MAX_BUSHES; i++)
+    {
+        if (!bushes[i].active)
+        {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == -1)
+        slot = 0; // recycle oldest bush so the arena doesn't lock up
+
+    bushes[slot].active = true;
+    bushes[slot].x = x;
+    bushes[slot].y = groundY - bushH;
+    bushes[slot].hp = 2;
+}
+
+void checkBulletBushSeedCollision(Assets &a)
+{
+    float bulletW = static_cast<float>(a.bulletTex.getSize().x) * a.bulletSpr.getScale().x;
+    float bulletH = static_cast<float>(a.bulletTex.getSize().y) * a.bulletSpr.getScale().y;
+    if (bulletW <= 0.0f)
+        bulletW = static_cast<float>(cell) * 0.2f;
+    if (bulletH <= 0.0f)
+        bulletH = static_cast<float>(cell) * 0.4f;
+
+    float seedW = getSeedWidth(a);
+    float seedH = getSeedHeight(a);
+
+    for (int b = 0; b < MAX_ACTIVE_BULLETS; b++)
+    {
+        if (!bullets[b].active)
+            continue;
+
+        for (int s = 0; s < MAX_SEED_DROPS; s++)
+        {
+            if (!seeds[s].active)
+                continue;
+
+            bool overlapX = (bullets[b].x < seeds[s].x + seedW) && (bullets[b].x + bulletW > seeds[s].x);
+            bool overlapY = (bullets[b].y < seeds[s].y + seedH) && (bullets[b].y + bulletH > seeds[s].y);
+
+            if (overlapX && overlapY)
+            {
+                bullets[b].active = false;
+                seeds[s].active = false;
+                score += 75;
+                a.hitSnd.play();
+                break;
+            }
+        }
+    }
+}
+
+void updateBushSystem(Assets &a, float dt)
+{
+    if (gameState != STATE_PLAYING)
+        return;
+
+    seedSpawnTimer -= dt;
+    if (seedSpawnTimer <= 0.0f)
+    {
+        spawnSeedDrop(a);
+        float span = SEED_SPAWN_MAX - SEED_SPAWN_MIN;
+        seedSpawnTimer = SEED_SPAWN_MIN + static_cast<float>(rand() % (static_cast<int>(span * 10.0f) + 1)) * 0.1f;
+    }
+
+    float seedW = getSeedWidth(a);
+    float seedH = getSeedHeight(a);
+    float groundY = getPlayerGroundY() + getPlayerHeight(a);
+
+    for (int s = 0; s < MAX_SEED_DROPS; s++)
+    {
+        if (!seeds[s].active)
+            continue;
+
+        seeds[s].swayPhase += dt * 4.5f;
+        seeds[s].y += SEED_FALL_SPEED * dt;
+        seeds[s].x += sin(seeds[s].swayPhase) * 28.0f * dt;
+
+        if (seeds[s].y + seedH >= groundY)
+        {
+            seeds[s].active = false;
+            plantBushAt(a, seeds[s].x);
+            a.obstacleSnd.play();
+        }
+    }
+
+    checkBulletBushSeedCollision(a);
+
+    // Block horizontal player movement against grounded bushes (jumping over clears them)
+    float playerW = getPlayerWidth(a);
+    float playerH = getPlayerHeight(a);
+    float pLeft = playerX + playerW * 0.18f;
+    float pRight = playerX + playerW * 0.82f;
+    float pBottom = playerY + playerH;
+
+    for (int i = 0; i < MAX_BUSHES; i++)
+    {
+        if (!bushes[i].active)
+            continue;
+
+        float bW = getBushWidth(a);
+        float bH = getBushHeight(a);
+        float bLeft = bushes[i].x;
+        float bRight = bushes[i].x + bW;
+        float bTop = bushes[i].y + bH * 0.25f; // slight forgiveness so jumping feels fair
+
+        bool verticallyBlocked = (pBottom > bTop);
+        bool overlapX = (pRight > bLeft) && (pLeft < bRight);
+
+        if (verticallyBlocked && overlapX)
+        {
+            float centerPlayer = (pLeft + pRight) * 0.5f;
+            float centerBush = (bLeft + bRight) * 0.5f;
+
+            if (centerPlayer < centerBush)
+                playerX = bLeft - playerW * 0.82f;
+            else
+                playerX = bRight - playerW * 0.18f;
+        }
+    }
+
+    a.playerSpr.setPosition(V(playerX, playerY));
+}
+
+void drawBushSystem(RenderWindow &window, Assets &a)
+{
+    for (int i = 0; i < MAX_BUSHES; i++)
+    {
+        if (!bushes[i].active)
+            continue;
+        a.bushSpr.setPosition(V(bushes[i].x, bushes[i].y));
+        window.draw(a.bushSpr);
+    }
+
+    int frameW = static_cast<int>(a.seedTex.getSize().x / 5);
+    int frameH = static_cast<int>(a.seedTex.getSize().y);
+
+    for (int s = 0; s < MAX_SEED_DROPS; s++)
+    {
+        if (!seeds[s].active)
+            continue;
+        // pick the tilt that matches the sway direction
+        int frame = static_cast<int>((sin(seeds[s].swayPhase) + 1.0f) * 2.0f + 0.5f);
+#ifdef SFML3
+        a.seedSpr.setTextureRect(IntRect(Vector2i(frame * frameW, 0), Vector2i(frameW, frameH)));
+#else
+        a.seedSpr.setTextureRect(IntRect(frame * frameW, 0, frameW, frameH));
+#endif
+        a.seedSpr.setPosition(V(seeds[s].x, seeds[s].y));
+        window.draw(a.seedSpr);
+    }
+}
+#pragma endregion
 //---------------------------------------------------
 #pragma endregion
 //===================================================
